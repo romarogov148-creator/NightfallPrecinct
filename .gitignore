@@ -1,0 +1,8 @@
+build/
+*.elf
+*.self
+*.map
+*.o
+*.d
+EBOOT.BIN
+GAME.pkg
