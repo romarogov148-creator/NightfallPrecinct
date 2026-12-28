@@ -1,1 +1,69 @@
-.
+name: Build PS3 Homebrew
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build-ps3-package:
+    runs-on: ubuntu-latest
+    container:
+      image: ps3dev/ps3dev:submodules
+      options: --user 0
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Inspect toolchain and ensure tiny3d is installed
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PS3DEV="${PS3DEV:-/usr/local/ps3dev}"
+          export PSL1GHT="${PSL1GHT:-$PS3DEV}"
+          export PORTLIBS="$PS3DEV/portlibs/ppu"
+          export PATH="$PS3DEV/bin:$PS3DEV/ppu/bin:$PATH"
+
+          ppu-gcc --version | head -n 1
+          make --version | head -n 1
+
+          if [ ! -f "$PORTLIBS/include/tiny3d.h" ] || [ ! -f "$PORTLIBS/lib/libtiny3d.a" ]; then
+            echo "tiny3d not present in base image; building wargio/tiny3D from source..."
+            rm -rf /tmp/tiny3d-src
+            git clone --depth 1 https://github.com/wargio/tiny3D.git /tmp/tiny3d-src
+            make -C /tmp/tiny3d-src/lib -j"$(nproc)" install
+          fi
+
+          test -f "$PORTLIBS/include/tiny3d.h"
+          test -f "$PORTLIBS/lib/libtiny3d.a"
+          test -f "$PORTLIBS/lib/libgcm_sys.a" || test -f "$PSL1GHT/ppu/lib/libgcm_sys.a"
+
+      - name: Build EBOOT.BIN, PARAM.SFO and GAME.pkg
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PS3DEV="${PS3DEV:-/usr/local/ps3dev}"
+          export PSL1GHT="${PSL1GHT:-$PS3DEV}"
+          export PATH="$PS3DEV/bin:$PS3DEV/ppu/bin:$PATH"
+
+          make clean
+          make -j"$(nproc)" all
+
+          test -s EBOOT.BIN
+          test -s GAME.pkg
+          test -s PARAM.SFO
+          test -s ICON0.PNG
+          ls -lh EBOOT.BIN GAME.pkg PARAM.SFO ICON0.PNG
+
+      - name: Upload PS3 build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: NightfallPrecinct-PS3-Package
+          if-no-files-found: error
+          retention-days: 30
+          path: |
+            EBOOT.BIN
+            GAME.pkg
+            PARAM.SFO
+            ICON0.PNG
